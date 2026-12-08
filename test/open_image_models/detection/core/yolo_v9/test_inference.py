@@ -9,6 +9,7 @@ import pytest
 
 from open_image_models.detection.core.base import DetectionResult
 from open_image_models.detection.core.hub import download_model
+from open_image_models.detection.core.yolo_v9 import inference
 from open_image_models.detection.core.yolo_v9.inference import YoloV9Detector
 from test.assets import ASSETS_DIR
 
@@ -67,6 +68,34 @@ def test_predict_with_image_array(yolo_detector: YoloV9Detector, mock_image: np.
     result: list[DetectionResult] = yolo_detector.predict(mock_image)
     assert isinstance(result, list), "Expected the result to be a list"
     assert all(isinstance(det, DetectionResult) for det in result), "All items should be DetectionResult instances"
+
+
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_predict_assembles_input_batch(
+    yolo_detector: YoloV9Detector,
+    mock_image: np.ndarray,
+    monkeypatch: pytest.MonkeyPatch,
+    batch_size: int,
+) -> None:
+    """Reuse a single input tensor and preserve order when joining multiple tensors."""
+    tensors = [np.full((1, 3, 2, 2), index, dtype=np.float32) for index in range(batch_size)]
+    prepared = iter(tensors)
+    model_inputs: list[np.ndarray] = []
+
+    def run(_output_names: list[str], feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
+        model_inputs.append(feeds[yolo_detector.input_name])
+        return [np.empty((batch_size, 0, 7), dtype=np.float32)]
+
+    monkeypatch.setattr(inference, "preprocess", lambda *_: (next(prepared), (1.0, 1.0), (0.0, 0.0)))
+    monkeypatch.setattr(yolo_detector, "batch_size", batch_size)
+    monkeypatch.setattr(yolo_detector.model, "run", run)
+
+    assert yolo_detector.predict([mock_image] * batch_size) == [[] for _ in tensors]
+    assert len(model_inputs) == 1
+    if batch_size == 1:
+        assert model_inputs[0] is tensors[0]
+    else:
+        np.testing.assert_array_equal(model_inputs[0], np.concatenate(tensors))
 
 
 def test_predict_with_image_path(yolo_detector: YoloV9Detector, mock_image_path: Path) -> None:
