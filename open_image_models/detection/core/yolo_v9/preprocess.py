@@ -18,13 +18,14 @@ def preprocess(img: np.ndarray, img_size: tuple[int, int] | int):
     im, ratio, (dw, dh) = letterbox(img, img_size)
     # HWC to CHW, BGR to RGB
     im = im.transpose((2, 0, 1))[::-1]
-    # 0 - 255 to 0.0 - 1.0
-    im = im / 255.0
-    # Model precision is FP32
-    im = im.astype(np.float32)
-    # Add batch dimension
-    im = np.expand_dims(im, 0)
-    return im, ratio, (dw, dh)
+    if im.dtype == np.uint8:
+        # Normalize directly into the FP32 input tensor.
+        tensor = np.empty((1, *im.shape), dtype=np.float32)
+        np.divide(im, 255.0, dtype=np.float32, out=tensor[0])
+    else:
+        # Preserve the normalization precision of other input dtypes.
+        tensor = (im / 255.0).astype(np.float32)[None]
+    return tensor, ratio, (dw, dh)
 
 
 def letterbox(
