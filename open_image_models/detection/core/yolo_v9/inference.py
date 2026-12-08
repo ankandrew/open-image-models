@@ -135,7 +135,7 @@ class YoloV9Detector:
             Detection results for each image.
         """
         processed = [preprocess(image, self.img_size) for image in images]
-        inputs = np.concatenate([item[0] for item in processed])
+        inputs = processed[0][0] if len(processed) == 1 else np.concatenate([item[0] for item in processed])
         try:
             predictions = self.model.run([self.output_name], {self.input_name: inputs})[0]
         # CoreML doesn't handle empty data scenario, so sometimes the end to end NMS might fail.
